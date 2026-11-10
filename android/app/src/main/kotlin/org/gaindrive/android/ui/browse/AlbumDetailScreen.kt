@@ -387,6 +387,38 @@ fun AlbumDetailScreen(
 				it.isResumable && (watched.isWatched(it) || watched.progress(it) > 0f)
 			}
 			val hasContinue = next >= 0 && started
+			val meta = listOfNotNull(
+				detail.album.artistName.takeIf { it.isNotBlank() },
+				detail.album.year?.toString(),
+				detail.album.genre,
+			).joinToString(" · ")
+			// On a TV a film or series gets its poster at full width with the
+			// heading over it; music keeps the square cover.
+			val filmHero = isTv && detail.songs.any { it.isVideo }
+			val continueButton: @Composable () -> Unit = {
+				if (hasContinue) {
+					val song = detail.songs[next]
+					FilledTonalButton(
+						onClick = { player.play(detail.songs, next, watched.resumeMs(song)) },
+						modifier = Modifier
+							.padding(top = 12.dp)
+							.claimsFocus()
+							.tvFocusHighlight(),
+					) {
+						Icon(
+							Icons.Default.PlayArrow,
+							contentDescription = null,
+							modifier = Modifier.size(18.dp),
+						)
+						Spacer(Modifier.width(8.dp))
+						Text(
+							"Continue: ${song.title}",
+							maxLines = 1,
+							overflow = TextOverflow.Ellipsis,
+						)
+					}
+				}
+			}
 
 			// Focus landing on Continue or a visible first track must not
 			// scroll the cover away.
@@ -422,7 +454,14 @@ fun AlbumDetailScreen(
 						// its pane is wide, so on a wide one - or on the
 						// full-window album the Now Playing sheet opens - it pushes
 						// the entire track list below the fold.
-						Box(
+						if (filmHero) {
+							FilmHero(
+								url = extras.heroUrls.firstOrNull(),
+								title = detail.album.title,
+								meta = meta,
+								below = continueButton,
+							)
+						} else Box(
 							modifier = Modifier.fillMaxWidth(),
 							contentAlignment = Alignment.TopCenter,
 						) {
@@ -438,41 +477,18 @@ fun AlbumDetailScreen(
 
 					item(key = "heading") {
 						Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-							Text(
-								text = detail.album.title,
-								style = MaterialTheme.typography.headlineSmall,
-							)
-							Text(
-								text = listOfNotNull(
-									detail.album.artistName.takeIf { it.isNotBlank() },
-									detail.album.year?.toString(),
-									detail.album.genre,
-								).joinToString(" · "),
-								style = MaterialTheme.typography.bodyMedium,
-								color = MaterialTheme.colorScheme.onSurfaceVariant,
-							)
-
-							if (hasContinue) {
-								val song = detail.songs[next]
-								FilledTonalButton(
-									onClick = { player.play(detail.songs, next, watched.resumeMs(song)) },
-									modifier = Modifier
-										.padding(top = 12.dp)
-										.claimsFocus()
-										.tvFocusHighlight(),
-								) {
-									Icon(
-										Icons.Default.PlayArrow,
-										contentDescription = null,
-										modifier = Modifier.size(18.dp),
-									)
-									Spacer(Modifier.width(8.dp))
-									Text(
-										"Continue: ${song.title}",
-										maxLines = 1,
-										overflow = TextOverflow.Ellipsis,
-									)
-								}
+							// A film hero carries these over its poster.
+							if (!filmHero) {
+								Text(
+									text = detail.album.title,
+									style = MaterialTheme.typography.headlineSmall,
+								)
+								Text(
+									text = meta,
+									style = MaterialTheme.typography.bodyMedium,
+									color = MaterialTheme.colorScheme.onSurfaceVariant,
+								)
+								continueButton()
 							}
 
 							// Inside the heading rather than an item of its own:

@@ -54,6 +54,8 @@ fun CoverArt(
 	modifier: Modifier = Modifier,
 	cornerRadius: Dp = 4.dp,
 	onClick: (() -> Unit)? = null,
+	// Where the crop keeps the picture when its shape is not the box's.
+	alignment: Alignment = Alignment.Center,
 ) {
 	val shape = RoundedCornerShape(cornerRadius)
 	// Last in the chain and after the clip, so the ripple lands on top of the
@@ -86,6 +88,7 @@ fun CoverArt(
 				model = request,
 				contentDescription = contentDescription,
 				contentScale = ContentScale.Crop,
+				alignment = alignment,
 				modifier = Modifier.fillMaxSize(),
 			)
 		}
