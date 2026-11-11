@@ -54,6 +54,7 @@ class UploadsPane : public Pane {
 		void load();
 		// The section was left: nothing is polled for a listing not shown.
 		void leave();
+		SourceSwitch& source_switch();
 
 	protected:
 		void bind(RowWidget& w, const ListRow& row) override;
@@ -74,6 +75,7 @@ class UploadsPane : public Pane {
 		void sync_busy();
 
 		AppSettings&                       settings_;
+		SourceSwitch                       source_;
 		std::shared_ptr<ApiClient>         api_;
 		bool                               admin_=false;
 		bool                               shown_=false;

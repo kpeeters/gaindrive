@@ -52,6 +52,7 @@ ICONS = {
 	'delete':         ('delete',        False),
 	'movie':          ('movie',         False),
 	'uploads':        ('upload',        False),
+	'local':          ('hard_drive',    False),
 	'library-add':    ('library_add',   False),
 	'edit':           ('edit',          False),
 	'music-note':     ('music_note',    False),

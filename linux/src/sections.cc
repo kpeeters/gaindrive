@@ -432,6 +432,7 @@ void SettingsPane::load()
 		                 servers_.empty()     ? "None"
 		                 : servers_.size()==1 ? servers_.front().url
 		                 : std::to_string(servers_.size()) + " servers"),
+		ListRow::setting("local",    "Local folders", settings_.local_folders_label()),
 		ListRow::setting("about",    "About",    "GainDrive " GAINDRIVE_VERSION)
 		});
 	}

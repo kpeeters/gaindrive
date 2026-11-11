@@ -121,6 +121,7 @@ add_executable(gaindrive-player
 	src/isearch.cc
 	src/library.cc
 	src/localeq.cc
+	src/localpane.cc
 	src/loginview.cc
 	src/mainwindow.cc
 	src/merge.cc

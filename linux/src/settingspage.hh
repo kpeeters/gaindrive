@@ -58,6 +58,9 @@ class SettingsPage : public Gtk::Box {
 		// Small dim text under a group.
 		void add_hint(const std::string& text);
 		void show_servers();
+		void show_local();
+		void add_local_folder();
+		void redraw_local();
 		void show_about();
 
 		AppSettings&                     settings_;

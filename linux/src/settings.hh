@@ -4,6 +4,13 @@
 #include <string>
 #include <vector>
 
+// A music folder on this machine, for the Library's local source. Laid
+// out as a server's roots of the same type: "artists" holds artist/album,
+// "categories" category/album.
+struct LocalFolder {
+	std::string path, type="artists";
+};
+
 // Per-user preferences, in settings.json in the config directory.
 struct AppSettings {
 	// A rough ceiling in kbps, as the other clients offer it; 0 is the
@@ -36,6 +43,10 @@ struct AppSettings {
 	// The server the sections list, by ServerConfig::key; empty for all of
 	// them.
 	std::string scope;
+	// The Library's source last shown: "library" (the servers), "uploads"
+	// or "local".
+	std::string library_source="library";
+	std::vector<LocalFolder> local_folders;
 	// The same album on several servers shows once, from the first of them
 	// in the server list. On by default, as on the phones.
 	bool        merge_albums=true;
@@ -59,6 +70,8 @@ struct AppSettings {
 
 	std::string quality_label() const;
 	std::string theme_label() const;
+	// None, the one folder's path, or how many.
+	std::string local_folders_label() const;
 	// The subtitle size as a fraction of the video view's height.
 	double      subtitle_fraction() const;
 };

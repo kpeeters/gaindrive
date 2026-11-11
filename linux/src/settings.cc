@@ -68,6 +68,15 @@ void AppSettings::load()
 		for(const auto& [k, v]: sorts.items())
 			if(v.is_boolean()) sort_by_name[k] = v.get<bool>();
 	scope = jstr(j, "scope");
+	auto ls = jstr(j, "librarySource");
+	if(ls=="uploads" || ls=="local") library_source = ls;
+	const auto& folders = jsub(j, "localFolders");
+	if(folders.is_array())
+		for(const auto& f: folders) {
+			LocalFolder lf{jstr(f, "path"), jstr(f, "type")};
+			if(lf.type!="categories") lf.type = "artists";
+			if(!lf.path.empty()) local_folders.push_back(lf);
+			}
 	const auto& ma = jsub(j, "mergeDuplicateAlbums");
 	merge_albums = !ma.is_boolean() || ma.get<bool>();
 	upload_artist = jstr(j, "uploadArtist");
@@ -99,13 +108,18 @@ void AppSettings::load()
 
 void AppSettings::save() const
 	{
+	auto folders = nlohmann::json::array();
+	for(const auto& f: local_folders)
+		folders.push_back({{"path", f.path}, {"type", f.type}});
 	write_config("settings.json", {
 		{"qualityCap", quality_cap}, {"transcodeFormat", format},
 		{"castOriginal", cast_original}, {"videoAudioOnly", video_audio_only},
 		{"castLocalVideo", cast_local_video}, {"castSyncMs", cast_sync_ms},
 		{"theme", theme}, {"textScale", text_scale}, {"subtitleSize", subtitle_size},
 		{"sortByName", sort_by_name},
-		{"scope", scope}, {"mergeDuplicateAlbums", merge_albums},
+		{"scope", scope}, {"librarySource", library_source},
+		{"localFolders", folders},
+		{"mergeDuplicateAlbums", merge_albums},
 		{"uploadArtist", upload_artist}, {"uploadAlbum", upload_album},
 		{"fetchMode", fetch_mode},
 		{"eqOn", eq_on}, {"eqGains", eq_gains}, {"eqSlots", eq_slots},
@@ -120,6 +134,13 @@ std::string AppSettings::quality_label() const
 	for(const auto& f: transcode_formats)
 		if(format==f.param) label = f.label;
 	return "Up to " + std::to_string(quality_cap) + " kbps, " + label + " when converted";
+	}
+
+std::string AppSettings::local_folders_label() const
+	{
+	if(local_folders.empty())     return "None";
+	if(local_folders.size()==1)   return local_folders.front().path;
+	return std::to_string(local_folders.size()) + " folders";
 	}
 
 std::string AppSettings::theme_label() const

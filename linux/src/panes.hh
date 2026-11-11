@@ -5,7 +5,6 @@
 
 #include <giomm/liststore.h>
 #include <gtkmm/checkbutton.h>
-#include <gtkmm/menubutton.h>
 #include <gtkmm/popover.h>
 #include <gtkmm/box.h>
 #include <gtkmm/button.h>
@@ -215,6 +214,37 @@ class Pane : public Gtk::Box {
 
 // ---- Library: artists, an artist's albums, an album's tracks ---------------
 
+// The Library's three sources, in the header of each pane that lists one:
+// the servers' shared library ("library"), this account's uploads
+// ("uploads") and music folders on this machine ("local"). One per pane, as
+// a widget has one parent; the window keeps them in step.
+class SourceSwitch : public Gtk::Box {
+	public:
+		SourceSwitch();
+		~SourceSwitch() override;
+
+		void set_current(const std::string& source);
+		// Only for an account that may upload.
+		void set_uploads_visible(bool on);
+		// The servers to choose from, by key and name, offered by a click on
+		// the server button while it is current; not with fewer than two.
+		// `chosen` is the key picked, empty for all servers.
+		void set_servers(const std::vector<std::pair<std::string, std::string>>& servers,
+		                 const std::string& chosen);
+
+		// Another source picked.
+		sigc::signal<void(const std::string&)> signal_source;
+		// A server picked: its key, or empty for all.
+		sigc::signal<void(const std::string&)> signal_scope;
+
+	private:
+		Gtk::Button  server_, uploads_, local_;
+		Gtk::Popover scope_popover_;
+		Gtk::Box     scope_list_{Gtk::Orientation::VERTICAL, 2};
+		std::string  current_;
+		bool         choice_=false;
+};
+
 class ArtistPane : public Pane {
 	public:
 		explicit ArtistPane(CoverStore& covers);
@@ -222,17 +252,7 @@ class ArtistPane : public Pane {
 		// Every server in `apis`, the same artist on several as one row.
 		void load(const std::vector<std::shared_ptr<ApiClient>>& apis);
 		bool loaded() const;
-		// The scope's popover, by key and name; hidden with fewer than two.
-		// `chosen` is the key picked, empty for all servers.
-		void set_servers(const std::vector<std::pair<std::string, std::string>>& servers,
-		                 const std::string& chosen);
-
-		// A scope picked: a server's key, or empty for all.
-		sigc::signal<void(const std::string&)> signal_scope;
-		// The way into the uploads listing, shown only to an account that
-		// may upload.
-		void set_uploads_button(bool on);
-		sigc::signal<void()>                   signal_uploads;
+		SourceSwitch& source_switch();
 
 	protected:
 		void bind(RowWidget& w, const ListRow& row) override;
@@ -242,11 +262,8 @@ class ArtistPane : public Pane {
 		void show_lists(const std::vector<ApiResult>& categories,
 		                const std::vector<ApiResult>& artists);
 
-		bool            loaded_=false;
-		Gtk::MenuButton scope_;
-		Gtk::Popover    scope_popover_;
-		Gtk::Box        scope_list_{Gtk::Orientation::VERTICAL, 2};
-		Gtk::Button     uploads_;
+		bool         loaded_=false;
+		SourceSwitch source_;
 };
 
 class AlbumPane : public Pane {

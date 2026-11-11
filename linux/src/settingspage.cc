@@ -2,14 +2,20 @@
 #include "clients.hh"
 #include "serverconfig.hh"
 #include "settings.hh"
+#include "stamp.hh"
 
+#include <glibmm/main.h>
 #include <gtkmm/button.h>
 #include <gtkmm/entry.h>
 #include <gtkmm/eventcontrollerfocus.h>
+#include <gtkmm/filedialog.h>
 #include <gtkmm/image.h>
 #include <gtkmm/listbox.h>
 #include <gtkmm/stringlist.h>
 #include <gtkmm/switch.h>
+#include <gtkmm/window.h>
+
+#include <iostream>
 
 SettingsPage::SettingsPage(AppSettings& settings, const std::vector<ServerConfig>& servers,
                            const Clients& clients)
@@ -58,6 +64,7 @@ void SettingsPage::show(const std::string& key)
 	if(key=="playback")        show_playback();
 	else if(key=="appearance") show_appearance();
 	else if(key=="servers")    show_servers();
+	else if(key=="local")      show_local();
 	else                       show_about();
 	}
 
@@ -322,6 +329,93 @@ void SettingsPage::show_servers()
 		settings_.merge_albums = on;
 		settings_.save();
 		signal_merge.emit();
+		});
+	}
+
+void SettingsPage::show_local()
+	{
+	title_.set_text("Local folders");
+	auto group = add_group("Folders");
+	std::vector<Glib::ustring> type_labels = {"Artists", "Categories"};
+	for(size_t i=0; i<settings_.local_folders.size(); ++i) {
+		const auto& f = settings_.local_folders[i];
+		auto type = Gtk::make_managed<Gtk::DropDown>(Gtk::StringList::create(type_labels));
+		type->set_selected(f.type=="categories" ? 1 : 0);
+		type->set_tooltip_text("How the folder is laid out");
+		type->property_selected().signal_changed().connect([this, type, i]() {
+			if(i>=settings_.local_folders.size()) return;
+			settings_.local_folders[i].type = type->get_selected()==1 ? "categories" : "artists";
+			settings_.save();
+			});
+		auto box = add_row(group, f.path, "", type);
+		auto remove = Gtk::make_managed<Gtk::Button>();
+		remove->set_icon_name("gd-delete-symbolic");
+		remove->set_tooltip_text("Remove folder");
+		remove->add_css_class("flat");
+		remove->add_css_class("remove-server");
+		remove->set_valign(Gtk::Align::CENTER);
+		remove->signal_clicked().connect([this, i]() {
+			if(i>=settings_.local_folders.size()) return;
+			settings_.local_folders.erase(settings_.local_folders.begin()+long(i));
+			settings_.save();
+			signal_changed.emit();
+			// Not from inside the handler of a button the redraw removes.
+			Glib::signal_idle().connect_once([this]() { redraw_local(); });
+			});
+		box->append(*remove);
+		}
+	// The last row adds one, as on the servers page.
+	auto add = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 12);
+	auto plus = Gtk::make_managed<Gtk::Image>();
+	plus->set_from_icon_name("gd-add-symbolic");
+	add->append(*plus);
+	add->append(*Gtk::make_managed<Gtk::Label>("Add folder"));
+	group->append(*add);
+	if(auto row = dynamic_cast<Gtk::ListBoxRow*>(add->get_parent()))
+		row->set_activatable(true);
+	group->signal_row_activated().connect([this, add](Gtk::ListBoxRow *row) {
+		if(row==add->get_parent()) add_local_folder();
+		});
+	add_hint("An Artists folder holds a folder per artist, with one per album in it; "
+	         "a Categories folder holds a folder per category, such as Soundtracks, "
+	         "with the albums straight in it. Removing a folder leaves its files alone.");
+	}
+
+void SettingsPage::redraw_local()
+	{
+	// Unless another page was opened meanwhile.
+	if(title_.get_text()=="Local folders") show("local");
+	}
+
+void SettingsPage::add_local_folder()
+	{
+	auto win = dynamic_cast<Gtk::Window*>(get_root());
+	if(!win) return;
+	auto dialog = Gtk::FileDialog::create();
+	dialog->set_title("Add a music folder");
+	dialog->select_folder(*win, [this, dialog](Glib::RefPtr<Gio::AsyncResult>& res) {
+		Glib::RefPtr<Gio::File> file;
+		try {
+			file = dialog->select_folder_finish(res);
+			}
+		catch(const Glib::Error& e) {
+			// Dismissed, which is nothing to report.
+			std::cout << stamp() << "Local folder dialog: " << e.what() << std::endl;
+			return;
+			}
+		if(!file) return;
+		auto path = file->get_path();
+		if(path.empty()) {
+			std::cout << stamp() << "Local folder dialog: not a local path: "
+			          << file->get_uri() << std::endl;
+			return;
+			}
+		for(const auto& f: settings_.local_folders)
+			if(f.path==path) return;
+		settings_.local_folders.push_back({path, "artists"});
+		settings_.save();
+		signal_changed.emit();
+		redraw_local();
 		});
 	}
 

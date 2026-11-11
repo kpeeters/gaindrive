@@ -23,47 +23,67 @@ namespace {
 		}
 }
 
-// ---- ArtistPane ---------------------------------------------------------
+// ---- SourceSwitch -------------------------------------------------------
 
-ArtistPane::ArtistPane(CoverStore& covers)
-	: Pane(covers, 0, false)
+SourceSwitch::SourceSwitch()
+	: Gtk::Box(Gtk::Orientation::HORIZONTAL, 0)
 	{
-	scope_.set_icon_name("gd-server-symbolic");
-	scope_.set_tooltip_text("Servers");
-	scope_.add_css_class("flat");
-	scope_.add_css_class("scope-button");
-	scope_.set_valign(Gtk::Align::CENTER);
-	scope_.set_visible(false);
+	set_valign(Gtk::Align::CENTER);
+	const struct { Gtk::Button& b; const char *name, *icon, *tip; } buttons[] = {
+		{ server_,  "library", "gd-server-symbolic",  "Servers" },
+		{ uploads_, "uploads", "gd-uploads-symbolic", "Uploads" },
+		{ local_,   "local",   "gd-local-symbolic",   "This computer" }
+	};
+	for(const auto& [b, name, icon, tip]: buttons) {
+		b.set_icon_name(icon);
+		b.set_tooltip_text(tip);
+		b.add_css_class("flat");
+		b.add_css_class("source-button");
+		b.add_css_class(name);
+		b.signal_clicked().connect([this, name=std::string(name)]() {
+			// The server button, once current, is the way to the servers.
+			if(name!=current_)  signal_source.emit(name);
+			else if(name=="library" && choice_) scope_popover_.popup();
+			});
+		append(b);
+		}
+	uploads_.set_visible(false);
 	scope_list_.set_margin_start(6);
 	scope_list_.set_margin_end(6);
 	scope_list_.set_margin_top(6);
 	scope_list_.set_margin_bottom(6);
 	scope_popover_.set_child(scope_list_);
-	scope_.set_popover(scope_popover_);
-	header_.append(scope_);
-	uploads_.set_icon_name("gd-uploads-symbolic");
-	uploads_.set_tooltip_text("Uploads");
-	uploads_.add_css_class("flat");
-	uploads_.add_css_class("uploads-button");
-	uploads_.set_valign(Gtk::Align::CENTER);
-	uploads_.set_visible(false);
-	uploads_.signal_clicked().connect([this]() { signal_uploads.emit(); });
-	header_.append(uploads_);
+	scope_popover_.set_parent(server_);
 	}
 
-void ArtistPane::set_uploads_button(bool on)
+SourceSwitch::~SourceSwitch()
+	{
+	scope_popover_.unparent();
+	}
+
+void SourceSwitch::set_current(const std::string& source)
+	{
+	current_ = source;
+	for(auto b: {&server_, &uploads_, &local_})
+		b->remove_css_class("current");
+	if(source=="library")      server_.add_css_class("current");
+	else if(source=="uploads") uploads_.add_css_class("current");
+	else if(source=="local")   local_.add_css_class("current");
+	}
+
+void SourceSwitch::set_uploads_visible(bool on)
 	{
 	uploads_.set_visible(on);
 	}
 
-void ArtistPane::set_servers(const std::vector<std::pair<std::string, std::string>>& servers,
-                             const std::string& chosen)
+void SourceSwitch::set_servers(const std::vector<std::pair<std::string, std::string>>& servers,
+                               const std::string& chosen)
 	{
 	while(auto child = scope_list_.get_first_child())
 		scope_list_.remove(*child);
 	// Nothing to choose between with one server.
-	scope_.set_visible(servers.size()>1);
-	if(servers.size()<2) return;
+	choice_ = servers.size()>1;
+	if(!choice_) return;
 	// A choice since logged out or removed means all, as scope() reads it.
 	bool known = false;
 	for(const auto& s: servers)
@@ -85,6 +105,19 @@ void ArtistPane::set_servers(const std::vector<std::pair<std::string, std::strin
 			scope_popover_.popdown();
 			signal_scope.emit(key);
 			});
+	}
+
+// ---- ArtistPane ---------------------------------------------------------
+
+ArtistPane::ArtistPane(CoverStore& covers)
+	: Pane(covers, 0, false)
+	{
+	header_.append(source_);
+	}
+
+SourceSwitch& ArtistPane::source_switch()
+	{
+	return source_;
 	}
 
 bool ArtistPane::loaded() const

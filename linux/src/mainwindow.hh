@@ -3,6 +3,7 @@
 #include "clients.hh"
 #include "coverstore.hh"
 #include "isearch.hh"
+#include "localpane.hh"
 #include "loginview.hh"
 #include "otherusers.hh"
 #include "panes.hh"
@@ -79,8 +80,10 @@ class MainWindow : public Gtk::ApplicationWindow {
 
 		// The sidebar's sections, by their stack names.
 		void show_section(const std::string& name);
-		// The same by selecting its row, as a click would.
+		// The same by selecting its row, as a click would. The Library's
+		// sources ("library", "uploads", "local") share one row.
 		void select_section(const std::string& name);
+		std::vector<SourceSwitch*> source_switches();
 		// The first gaindrive server taking this account's uploads, asked
 		// again whenever the servers change; the uploads section shows only
 		// while there is one.
@@ -158,6 +161,7 @@ class MainWindow : public Gtk::ApplicationWindow {
 		Gtk::Stack                 left_, middle_;
 		ArtistPane                 artists_;
 		UploadsPane                uploads_;
+		LocalPane                  local_;
 		PlaylistsPane              playlists_;
 		RecentsPane                recents_;
 		SearchPane                 search_;

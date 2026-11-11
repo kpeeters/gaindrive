@@ -190,6 +190,7 @@ UploadsPane::UploadsPane(CoverStore& covers, AppSettings& settings)
 	{
 	// One server, so nothing to tell apart.
 	row_badges_ = false;
+	header_.append(source_);
 	form_.set_margin(12);
 	form_.set_margin_bottom(6);
 
@@ -409,11 +410,16 @@ void UploadsPane::load_server_info()
 		});
 	}
 
+SourceSwitch& UploadsPane::source_switch()
+	{
+	return source_;
+	}
+
 void UploadsPane::load()
 	{
 	shown_ = true;
 	clear();
-	set_title("Uploads");
+	set_title("Library");
 	if(!api_) return;
 	unsigned gen = gen_;
 	api_->call("getArtists", {{"personal", scope()}}, [this, gen](const ApiResult& r) {

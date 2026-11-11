@@ -204,13 +204,15 @@ namespace {
 		/* Material Symbols leave a wide margin inside the em, so at the
 		   default 16px they look much smaller than theme icons. */
 		.pane button > image, .sidebar button > image { -gtk-icon-size: 20px; }
-		/* Filled, so the full foreground reads as black beside the
-		   outlined icons; dimmed as Material's top bar dims its actions. */
-		.pane .scope-button image { -gtk-icon-size: 40px; opacity: 0.65; }
-		/* Half as large again as other pane buttons, as the bar's extras are:
-		   the outlined arrow is thin at 20px. The margin pads it out to the
-		   scope button's 40px, so both buttons are the same size. */
-		.pane .uploads-button > image { -gtk-icon-size: 30px; margin: 5px; }
+		/* The Library's sources. The server icon is filled, so it reads
+		   large; the outlined ones are half as large again as other pane
+		   buttons, padded out to the same 40px. The one shown is at full
+		   strength on the pills' red tint, the others dimmed. */
+		.pane .source-button > image { -gtk-icon-size: 30px; margin: 5px; opacity: 0.45; }
+		.pane .source-button.library > image { -gtk-icon-size: 40px; margin: 0; }
+		.pane .source-button.current > image { opacity: 0.85; }
+		.pane .source-button.current { background-color: alpha(@gd_red, 0.12); }
+		.pane .source-button.current:hover { background-color: alpha(@gd_red, 0.2); }
 		/* The album header's star, sized as the bar's other extras. */
 		.pane .album-star > image { -gtk-icon-size: 30px; }
 		/* Direct children only: the cast popover hangs off the bar too. */
@@ -219,17 +221,14 @@ namespace {
 		.player-row > .bar-extra image { -gtk-icon-size: 32px; }
 		/* A checked (open or on) button keeps the flat look: the theme's
 		   dark fill would hide a red icon. Red says what is on. The theme's
-		   light text for that fill goes too, or a plain icon vanishes.
-		   The same for the server picker, so open buttons look alike. */
+		   light text for that fill goes too, or a plain icon vanishes. */
 		.player-row > .bar-extra:checked,
-		.player-row > .bar-extra > button:checked,
-		.pane .scope-button > button:checked {
+		.player-row > .bar-extra > button:checked {
 			background-color: transparent;
 			color: @theme_fg_color;
 		}
 		.player-row > .bar-extra:checked:hover,
-		.player-row > .bar-extra > button:checked:hover,
-		.pane .scope-button > button:checked:hover { background-color: alpha(currentColor, 0.07); }
+		.player-row > .bar-extra > button:checked:hover { background-color: alpha(currentColor, 0.07); }
 		.player-bar .casting image { color: @gd_red; }
 		.info-card .card-title { font-weight: bold; font-size: 1.15em; }
 		.info-card .card-section {
@@ -283,18 +282,29 @@ namespace {
 	struct Section { const char *name, *label; };
 	const Section sections[] = {
 		{ "library",   "Library" },
-		{ "uploads",   "Uploads" },
 		{ "playlists", "Playlists" },
 		{ "recents",   "Recents" },
 		{ "search",    "Search" },
 		{ "settings",  "Settings" }
 	};
 
-	int section_index(const std::string& name)
+	bool library_source(const std::string& name)
 		{
+		return name=="library" || name=="uploads" || name=="local";
+		}
+
+	// -1 for none.
+	int find_section(const std::string& name)
+		{
+		if(library_source(name)) return 0;
 		for(size_t i=0; i<std::size(sections); ++i)
 			if(name==sections[i].name) return int(i);
-		return 0;
+		return -1;
+		}
+
+	int section_index(const std::string& name)
+		{
+		return std::max(find_section(name), 0);
 		}
 
 	// Below this window width, the web client's phone layout: no sidebar,
@@ -322,6 +332,7 @@ MainWindow::MainWindow()
 	  video_(playback_, settings_),
 	  artists_(covers_),
 	  uploads_(covers_, settings_),
+	  local_(covers_),
 	  playlists_(covers_),
 	  recents_(covers_),
 	  search_(covers_, settings_),
@@ -399,6 +410,7 @@ MainWindow::MainWindow()
 
 	left_.add(artists_, "library");
 	left_.add(uploads_, "uploads");
+	left_.add(local_, "local");
 	left_.add(playlists_, "playlists");
 	left_.add(recents_, "recents");
 	left_.add(search_, "search");
@@ -457,7 +469,7 @@ MainWindow::MainWindow()
 		bool shift = (state & M::SHIFT_MASK)==M::SHIFT_MASK;
 		std::string name;
 		switch(gdk_keyval_to_lower(keyval)) {
-			case GDK_KEY_l:     if(shift) name = "library"; break;
+			case GDK_KEY_l:     if(shift) name = settings_.library_source; break;
 			case GDK_KEY_p:     if(shift) name = "playlists"; break;
 			case GDK_KEY_r:     if(shift) name = "recents"; break;
 			case GDK_KEY_s:     if(shift) name = "settings"; break;
@@ -538,7 +550,9 @@ MainWindow::MainWindow()
 	login_.signal_login.connect(sigc::mem_fun(*this, &MainWindow::login));
 	login_.signal_cancel.connect([this]() { stack_.set_visible_child("browse"); });
 	nav_.signal_row_selected().connect([this](Gtk::ListBoxRow *row) {
-		if(row && !clients_.empty()) show_section(sections[row->get_index()].name);
+		if(!row || clients_.empty()) return;
+		std::string name = sections[row->get_index()].name;
+		show_section(name=="library" ? settings_.library_source : name);
 		});
 	auto search = Gio::SimpleAction::create("search");
 	search->signal_activate().connect([this](const Glib::VariantBase&) {
@@ -567,7 +581,10 @@ MainWindow::MainWindow()
 		delete_upload(a);
 		});
 	albums_.signal_promote.connect(sigc::mem_fun(*this, &MainWindow::promote_upload));
-	artists_.signal_uploads.connect([this]() { select_section("uploads"); });
+	for(auto sw: source_switches()) {
+		sw->signal_source.connect(sigc::mem_fun(*this, &MainWindow::select_section));
+		sw->signal_scope.connect(sigc::mem_fun(*this, &MainWindow::set_scope));
+		}
 	tracks_.signal_loaded.connect(sigc::mem_fun(*this, &MainWindow::album_loaded));
 	// An edit can rename the album, and its artist's directory with it, or
 	// change the year its row shows; the listings it came from follow.
@@ -613,7 +630,6 @@ MainWindow::MainWindow()
 			return scope().size()>1 ? server_label(key) : std::string();
 			});
 		}
-	artists_.signal_scope.connect(sigc::mem_fun(*this, &MainWindow::set_scope));
 	settings_page_.signal_merge.connect(sigc::mem_fun(*this, &MainWindow::reload_lists));
 	settings_page_.signal_back.connect(sigc::mem_fun(*this, &MainWindow::back));
 	settings_page_.signal_changed.connect([this]() {
@@ -786,7 +802,8 @@ void MainWindow::open_browse()
 	{
 	for(auto p: all_panes())
 		p->clear();
-	artists_.set_servers(server_choices(), settings_.scope);
+	for(auto sw: source_switches())
+		sw->set_servers(server_choices(), settings_.scope);
 	search_.set_scope(scope());
 	artists_.load(scope());
 	find_upload_server();
@@ -798,7 +815,8 @@ void MainWindow::open_browse()
 void MainWindow::reload_lists()
 	{
 	// What is open in the other panes stays: it is on a server still there.
-	artists_.set_servers(server_choices(), settings_.scope);
+	for(auto sw: source_switches())
+		sw->set_servers(server_choices(), settings_.scope);
 	search_.set_scope(scope());
 	artists_.load(scope());
 	find_upload_server();
@@ -900,13 +918,11 @@ void MainWindow::restore_view()
 		~Done() { flag = false; }
 	} done{restoring_view_};
 	std::string section = jstr(j, "section");
-	size_t index = 0;
-	for(size_t i=0; i<std::size(sections); ++i)
-		if(section==sections[i].name) index = i;
-	section = sections[index].name;
+	if(find_section(section)<0) section = "library";
+	if(library_source(section)) settings_.library_source = section;
 	// Selecting the row when it already is selected does nothing, so the
 	// section is shown by hand as well.
-	nav_.select_row(*nav_.get_row_at_index(int(index)));
+	nav_.select_row(*nav_.get_row_at_index(section_index(section)));
 	show_section(section);
 
 	// Each item with its server: an id means nothing on another one.
@@ -1053,8 +1069,13 @@ void MainWindow::remove_server(const std::string& key)
 
 std::vector<Pane*> MainWindow::all_panes()
 	{
-	return { &artists_, &uploads_, &playlists_, &recents_, &search_, &settings_pane_,
+	return { &artists_, &uploads_, &local_, &playlists_, &recents_, &search_, &settings_pane_,
 	         &albums_, &playlist_, &tracks_ };
+	}
+
+std::vector<SourceSwitch*> MainWindow::source_switches()
+	{
+	return { &artists_.source_switch(), &uploads_.source_switch(), &local_.source_switch() };
 	}
 
 Pane *MainWindow::active_pane()
@@ -1084,16 +1105,26 @@ void MainWindow::show_section(const std::string& name)
 	settings_page_.clear();
 	tracks_.clear();
 	for(Pane *p: {static_cast<Pane*>(&artists_), static_cast<Pane*>(&uploads_),
-	              static_cast<Pane*>(&playlists_),
+	              static_cast<Pane*>(&local_), static_cast<Pane*>(&playlists_),
 	              static_cast<Pane*>(&recents_), static_cast<Pane*>(&search_),
 	              static_cast<Pane*>(&settings_pane_)})
 		p->unselect();
+
+	// Not only when it changed: select_section sets it ahead of the row's
+	// handler, which comes here.
+	if(library_source(name)) {
+		settings_.library_source = name;
+		settings_.save();
+		}
+	for(auto sw: source_switches())
+		sw->set_current(name);
 
 	if(name=="uploads") uploads_.load();
 	else                uploads_.leave();
 	if(name=="library") {
 		if(!artists_.loaded()) artists_.load(scope());
 		}
+	else if(name=="local")     local_.load();
 	else if(name=="playlists") playlists_.load(scope());
 	else if(name=="recents")   recents_.load(scope());
 	else if(name=="search")    search_.focus_entry();
@@ -1103,7 +1134,16 @@ void MainWindow::show_section(const std::string& name)
 
 void MainWindow::select_section(const std::string& name)
 	{
-	if(auto row = nav_.get_row_at_index(section_index(name))) nav_.select_row(*row);
+	auto row = nav_.get_row_at_index(section_index(name));
+	if(!row) return;
+	// Selecting a selected row fires nothing, and the Library's sources
+	// share one.
+	if(row->is_selected()) {
+		if(name!=view_.section) show_section(name);
+		return;
+		}
+	if(library_source(name)) settings_.library_source = name;
+	nav_.select_row(*row);
 	}
 
 void MainWindow::find_upload_server()
@@ -1138,10 +1178,8 @@ void MainWindow::set_upload_server(std::shared_ptr<ApiClient> api, bool admin)
 	bool on = bool(api);
 	upload_admin_ = admin;
 	uploads_.set_server(api, admin);
-	artists_.set_uploads_button(on);
-	int index = section_index("uploads");
-	if(auto row = nav_.get_row_at_index(index)) row->set_visible(on);
-	if(size_t(index)<tab_buttons_.size()) tab_buttons_[size_t(index)]->set_visible(on);
+	for(auto sw: source_switches())
+		sw->set_uploads_visible(on);
 	if(view_.section!="uploads") return;
 	if(on) uploads_.load();
 	else   select_section("library");
