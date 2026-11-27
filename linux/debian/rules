@@ -1,0 +1,18 @@
+#!/usr/bin/make -f
+# Builds the desktop player from linux/. The video sink comes from the
+# distribution's (or the PPA's) gstreamer1.0-gtk4 package rather than
+# being built here, and FetchContent is told never to download, so a
+# missing build dependency is an error rather than a network access.
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@ --buildsystem=cmake+ninja --sourcedirectory=linux
+
+override_dh_auto_configure:
+	dh_auto_configure -- \
+	  -DGD_BUNDLE_GTK4SINK=OFF \
+	  -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+
+# The player has no test suite, so there is no `test` target to run.
+override_dh_auto_test:

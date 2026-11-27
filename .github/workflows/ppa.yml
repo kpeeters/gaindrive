@@ -1,0 +1,116 @@
+name: ppa
+
+# Makes the desktop player's source packages for
+# ppa:kasper-peeters/gaindrive, where Launchpad builds them for every
+# series below. Launchpad does the building; this job only makes the
+# source packages, and they are kept as the ppa-source artifact.
+#
+# By default nothing is signed or uploaded here: download the artifact,
+# then `debsign` and `dput` the .changes files locally. That also runs on
+# master and pull requests, so a broken linux/debian/ or source script
+# shows up before a release rather than at it.
+#
+# To have tags signed and uploaded from CI instead, set the repository
+# variable PPA_UPLOAD to true and add these secrets:
+#   PPA_GPG_PRIVATE_KEY  ASCII-armoured private key, without a passphrase
+#                        (a signing subkey kept for this is the usual way),
+#                        whose public half is registered on Launchpad.
+#   PPA_GPG_KEY_ID       its fingerprint.
+#
+# The video sink for noble (gstreamer1.0-gtk4, backported) is a separate
+# source package uploaded by hand; it changes far less often than this.
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+    paths:
+      - 'linux/**'
+      - 'src/**'
+      - 'third_party/**'
+      - 'VERSION'
+      - '.github/workflows/ppa.yml'
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: 'PPA revision; bump to re-upload the same version'
+        default: '1'
+
+permissions:
+  contents: read
+
+env:
+  PPA: ppa:kasper-peeters/gaindrive
+  # One line per Ubuntu series. Linux Mint 22.x is noble underneath.
+  SERIES: noble resolute
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # make-source-package.sh dates the orig tarball by the commit
+          # that last changed VERSION, so it needs the history.
+          fetch-depth: 0
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            devscripts debhelper dpkg-dev dput xz-utils
+
+      - name: Check the tag against VERSION
+        if: github.ref_type == 'tag'
+        run: |
+          base=$(sed -n 's/^version=//p' VERSION)
+          [ "${GITHUB_REF_NAME#v}" = "$base" ] || {
+            echo "::error::tag $GITHUB_REF_NAME does not match VERSION ($base)"
+            exit 1; }
+
+      - name: Import signing key
+        if: >-
+          vars.PPA_UPLOAD == 'true' &&
+          (github.ref_type == 'tag' ||
+           github.event_name == 'workflow_dispatch')
+        env:
+          KEY: ${{ secrets.PPA_GPG_PRIVATE_KEY }}
+        run: |
+          echo "$KEY" | gpg --batch --import
+          gpg --list-secret-keys
+
+      # The same orig tarball is shared by every series: the script makes
+      # it once and reuses it, and makes it reproducibly in any case.
+      - name: Make source packages
+        env:
+          GPG_KEY: >-
+            ${{ vars.PPA_UPLOAD == 'true' &&
+                (github.ref_type == 'tag' ||
+                 github.event_name == 'workflow_dispatch') &&
+                secrets.PPA_GPG_KEY_ID || '' }}
+          REV: ${{ github.event.inputs.revision || '1' }}
+        run: |
+          for s in $SERIES; do
+            linux/make-source-package.sh "$s" "$REV" build-ppa
+          done
+          ls -l build-ppa build-ppa/*/
+
+      - name: Upload to Launchpad
+        if: >-
+          vars.PPA_UPLOAD == 'true' &&
+          (github.ref_type == 'tag' ||
+           github.event_name == 'workflow_dispatch')
+        run: |
+          for c in build-ppa/*/*_source.changes; do
+            dput "$PPA" "$c"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ppa-source
+          path: |
+            build-ppa/*.orig.tar.xz
+            build-ppa/*/*.dsc
+            build-ppa/*/*.debian.tar.xz
+            build-ppa/*/*_source.changes

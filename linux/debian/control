@@ -1,0 +1,35 @@
+Source: gaindrive-player
+Section: sound
+Priority: optional
+Maintainer: Kasper Peeters <kasper.peeters@phi-sci.com>
+Build-Depends: debhelper-compat (= 13),
+ cmake (>= 3.20),
+ ninja-build,
+ pkgconf,
+ libglib2.0-dev-bin,
+ libgtkmm-4.0-dev (>= 4.10),
+ libsecret-1-dev,
+ libssl-dev,
+ nlohmann-json3-dev (>= 3.11),
+ libgstreamer1.0-dev (>= 1.24)
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Homepage: https://github.com/kpeeters/gaindrive
+Vcs-Git: https://github.com/kpeeters/gaindrive.git
+Vcs-Browser: https://github.com/kpeeters/gaindrive
+
+Package: gaindrive-player
+Architecture: any
+Depends: ${shlibs:Depends},
+ ${misc:Depends},
+ gstreamer1.0-plugins-base,
+ gstreamer1.0-plugins-good,
+ gstreamer1.0-gtk4
+Recommends: gstreamer1.0-plugins-bad,
+ gstreamer1.0-libav,
+ gstreamer1.0-gl
+Description: desktop player for GainDrive and Subsonic servers
+ A GTK 4 desktop player for GainDrive and other Subsonic-compatible
+ music servers. It browses and plays the server's library, streams
+ video, casts to Chromecast and WiiM devices, and integrates with the
+ desktop through MPRIS media controls.
