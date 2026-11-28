@@ -21,12 +21,17 @@ BANNER_RAW := $(PLAY_DIR)/.banner-raw.png
 PLAY_TV    := $(PLAY_DIR)/tv-banner-1280x720.png
 PLAY_TV_RAW := $(PLAY_DIR)/.tv-banner-raw.png
 
-.PHONY: help upload-web api-html create-play-assets
+PPA        ?= ppa:kasper-peeters/gaindrive
+PPA_SERIES ?= noble resolute
+PPA_DIR    := build-ppa
+
+.PHONY: help upload-web api-html create-play-assets upload-linux-ppa
 
 help:
 	@echo "upload-web:          Upload web pages to server."
 	@echo "api-html:            Regenerate html/api.html from doc/api.toml."
 	@echo "create-play-assets:  Convert original assets to play store png files."
+	@echo "upload-linux-ppa:    Build player source packages and dput them to the PPA."
 
 api-html: $(API_HTML)
 
@@ -45,6 +50,15 @@ $(API_HTML): $(API_TOML) $(API_GEN) html/docs.html
 
 upload-web: $(API_HTML)
 	rsync -r html/ gaindrive-html:/var/www/gaindrive/
+
+# Launchpad refuses unsigned uploads, and the script only signs when GPG_KEY
+# or DEBSIGN_KEYID is set. The changes files are globbed per series just
+# built, not over all of PPA_DIR, so a leftover directory from a dropped
+# series is not re-uploaded.
+upload-linux-ppa:
+	set -e; for s in $(PPA_SERIES); do linux/make-source-package.sh $$s; done
+	set -e; for c in $(PPA_SERIES:%=$(PPA_DIR)/%/*_source.changes); do \
+	   dput $(PPA) "$$c"; done
 
 # The Google Play listing assets, derived from graphics/gaindrive.svg rather
 # than drawn separately, so they cannot drift from the artwork or from the iOS

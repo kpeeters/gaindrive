@@ -8,9 +8,9 @@
 #   PPA_REVISION  bump to re-upload the same upstream version (default 1)
 #   OUTDIR        default build-ppa
 #
-# GD_REF picks the commit to package (default HEAD). GPG_KEY, if set,
-# signs the upload; without it the package is left unsigned, which is
-# what a local test build wants.
+# GD_REF picks the commit to package (default HEAD). GPG_KEY, or else
+# the DEBSIGN_KEYID that debsign uses, signs the upload; without either
+# the package is left unsigned, which is what a local test build wants.
 #
 # The upstream tarball holds only what the player is built from, and is
 # made with `git archive` and single-threaded xz, so the same files give
@@ -71,8 +71,9 @@ $src ($ver) $series; urgency=medium
  -- ${DEBFULLNAME:-Kasper Peeters} <${DEBEMAIL:-kasper.peeters@phi-sci.com}>  $(date -R -u -d "@$when")
 EOF
 
-if [ -n "${GPG_KEY:-}" ]; then
-	sign=(-k"$GPG_KEY")
+key=${GPG_KEY:-${DEBSIGN_KEYID:-}}
+if [ -n "$key" ]; then
+	sign=(-k"$key")
 else
 	sign=(-us -uc)
 fi
