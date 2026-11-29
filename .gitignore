@@ -7,5 +7,6 @@ __pycache__
 *.o
 build/
 build-static/
+build-ppa/
 graphics/play/
 build-linux/

@@ -124,16 +124,24 @@
     <div class="dl-copy">
       <span class="eyebrow" style="color:var(--gold)">Get the app</span>
       <h2>Download for Linux.</h2>
-      <p>Packages are built for Ubuntu 24.04, on x86_64 (amd64) and ARM (arm64).</p>
+      <p>Packages are built for Ubuntu, Debian and Fedora on x86_64 (amd64) and ARM (arm64).</p>
     </div>
     <div class="dl-plats">
       <div class="dl-plat">
-        <h3>Ubuntu 24.04</h3>
+	<h3>Ubuntu</h3>
+	<p>Add the PPA and then install from there, to always stay up-to-date.</p>
+	<div class="dl-code"><code>sudo add-apt-repository   ppa:kasper-peeters/gaindrive</code><br/>
+	  <code>sudo apt update</code><br/>
+	  <code>sudo apt install gaindrive-player</code>
+	</div>
+	<br/>
+	
+        <h3>Debian</h3>
         <p>Grab the <code>.deb</code> for your architecture from the latest release, then install it with apt.</p>
         <div class="dl-cta">
           <a class="btn btn-gold" href="https://github.com/kpeeters/gaindrive/releases/latest" target="_blank" rel="noopener">
             <span class="msym">download</span>
-            Download for Ubuntu
+            Download package
           </a>
         </div>
         <div class="dl-code"><code>sudo apt install ./gaindrive-player-*.deb</code></div>
