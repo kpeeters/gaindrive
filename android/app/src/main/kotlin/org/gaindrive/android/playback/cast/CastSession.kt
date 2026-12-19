@@ -143,11 +143,9 @@ class CastSession @Inject constructor(
 	 * the same arrangement `PlaybackWatchdog.message` uses, and it is
 	 * `PlayerConnection` that collects both.
 	 *
-	 * The case it exists for: a queue already holding a film that cannot be
-	 * cast when a device is connected. The enqueue checks refuse such a film
-	 * up front, but neither covers connecting to a queue that has one in it,
-	 * and the alternative is [CastPlayer] skipping the track with nothing on
-	 * screen to say why.
+	 * The case it exists for: [CastPlayer] skipping a queue entry it cannot
+	 * build a URL for, which would otherwise happen with nothing on screen to
+	 * say why.
 	 */
 	val message: StateFlow<String?> = _message.asStateFlow()
 

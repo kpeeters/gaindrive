@@ -367,10 +367,8 @@ class CastPlayer(
 	 * fetches from the server or through the bridge.
 	 *
 	 * When it cannot build one at all, the entry is skipped rather than left to
-	 * stall. That is a video the server could only convert as it plays, which
-	 * the receiver would not be able to seek; the UI declines to offer such a
-	 * thing and refuses to enqueue one, but neither guard covers connecting a
-	 * device to a queue that already holds it.
+	 * stall. That now only happens when the entry's server is no longer
+	 * configured.
 	 */
 	private fun loadCurrent(positionMs: Long, reuseToken: String? = null) {
 		val entry = entries.getOrNull(index) ?: return
@@ -381,21 +379,9 @@ class CastPlayer(
 		loadJob = scope.launch {
 			val target = castUrls.forCast(ref, source, positionMs / 1000f, reuseToken) ?: run {
 				Log.i(TAG, "nothing castable for $ref, skipping")
-				// Said out loud, not merely logged. The only way to get here
-				// is a film the server can only re-encode on a receiver that
-				// cannot reach the server, so the answer would be HLS through
-				// the bridge, which cannot resolve a playlist's relative
-				// segment URIs. Both enqueue checks refuse that up front;
-				// neither covers connecting a device to a queue already
-				// holding one, and skipping it in silence reads as the track
-				// being broken.
-				if (source.isVideo) {
-					session.report(
-						"This video has to be converted as it plays, and this " +
-							"receiver cannot reach the server to fetch it. " +
-							"Disconnect to watch on this device."
-					)
-				}
+				// Said out loud, not merely logged: skipping in silence reads
+				// as the track being broken.
+				session.report("Could not cast this item; skipped it.")
 				advance()
 				return@launch
 			}

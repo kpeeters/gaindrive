@@ -450,25 +450,6 @@ class CastUrls @Inject constructor(
 	}
 
 	/**
-	 * Whether a video can be handed to a receiver at all, answered without
-	 * building the URL.
-	 *
-	 * The same rule [forVideo] applies, and deliberately the only other place
-	 * it is written down: a file the server serves as stored goes over either
-	 * route, and anything else goes as HLS, which the bridge cannot carry. A
-	 * second copy of that in the UI is exactly how a button and the thing it
-	 * does come to disagree.
-	 *
-	 * It is cheap to ask: [CastReachability] memoises per server and network,
-	 * so this costs a map lookup after the first call.
-	 */
-	suspend fun videoIsCastable(ref: ItemRef, castDirect: Boolean): Boolean {
-		if (castDirect) return true
-		val config = registry.get(ref.server) ?: return false
-		return reachability.canReachDirectly(config)
-	}
-
-	/**
 	 * The same decision for a video, which differs from audio in three ways.
 	 *
 	 * **Two tiers are offered, and which one is available depends on the
@@ -483,17 +464,15 @@ class CastUrls @Inject constructor(
 	 * whatever base served the playlist. On the direct route that base is the
 	 * gaindrive server's own `/rest/`, exactly as for any other client, and
 	 * the server copies the playlist's `castToken` onto each of them, so the
-	 * grant covers the whole film. The server already sends the CORS headers a
-	 * receiver requires for an adaptive stream. Through the bridge, whose
-	 * grammar is a flat `/<token>/<key>`, a segment arrives as an unrecognised
-	 * key and 404s. So HLS is refused *there and only there*, below the route
-	 * decision rather than above it.
+	 * grant covers the whole film. Through the bridge the base is a
+	 * directory the bridge publishes for this one film, see
+	 * [CastBridge.publishPlaylist], and the bridge supplies the CORS headers
+	 * the server would.
 	 *
-	 * What that refusal used to be is worth knowing, because it is the shape to
-	 * avoid going back to: it sat at the top of this function, so it refused
-	 * the direct route too - for a limitation belonging only to the relay -
-	 * and direct is the common case. The symptom was a film with no cast icon
-	 * and no explanation.
+	 * The cast token matters more there than anywhere: the receiver reads the
+	 * playlist body, and the server writes the request's own auth into every
+	 * URI in it. Without a token that is the account's `u`/`t`/`s`, which the
+	 * relay route otherwise never lets out of the phone.
 	 *
 	 * Nothing about quality or bitrate is sent, for the reason set out on
 	 * [StreamUrls.forVideo]: any `format` or `maxBitRate` sets `constrained`
@@ -539,21 +518,19 @@ class CastUrls @Inject constructor(
 				castToken = token,
 			)
 		}
-		// See the note above: the bridge cannot resolve a playlist's relative
-		// segment URIs, and publishing the playlist alone would hand the
-		// receiver a document whose every entry 404s.
-		if (target.isHls) {
-			Log.i(TAG, "no direct route and this film is HLS-only; refusing")
-			return null
+		val token = if (target.isHls) castToken(ref) else null
+		val relayed = if (target.isHls) {
+			bridge.publishPlaylist(token?.let { withCastToken(target.url, it) } ?: target.url)
+		} else {
+			bridge.publish(target.url)
 		}
-		val relayed = bridge.publish(target.url)
 		if (relayed != null) return CastTarget(relayed, mime, CastRoute.RELAY)
-		val token = castToken(ref)
+		val fallbackToken = token ?: castToken(ref)
 		return CastTarget(
-			token?.let { withCastToken(target.url, it) } ?: target.url,
+			fallbackToken?.let { withCastToken(target.url, it) } ?: target.url,
 			mime,
 			CastRoute.DIRECT,
-			castToken = token,
+			castToken = fallbackToken,
 		)
 	}
 

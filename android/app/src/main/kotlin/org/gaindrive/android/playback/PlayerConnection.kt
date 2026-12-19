@@ -29,7 +29,6 @@ import org.gaindrive.android.data.SettingsStore
 import org.gaindrive.android.data.model.ItemRef
 import org.gaindrive.android.data.model.Song
 import org.gaindrive.android.playback.cast.CastSession
-import org.gaindrive.android.playback.cast.CastUrls
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -98,10 +97,8 @@ data class PlayerState(
 	 * true for audio, and for the video tiers that arrive as a real MP4.
 	 *
 	 * No longer what decides whether the cast button is drawn: a film the
-	 * server can only re-encode is cast as HLS, so the question there is
-	 * whether the *receiver* can reach the server, which
-	 * [org.gaindrive.android.playback.cast.CastUrls.videoIsCastable] answers
-	 * and no composable can.
+	 * server can only re-encode is cast as HLS, directly or through the
+	 * bridge.
 	 */
 	val nativeSeek: Boolean get() = current?.nativeSeek == true
 
@@ -149,10 +146,6 @@ class PlayerConnection @Inject constructor(
 	private val videoSurface: VideoSurface,
 	private val watchdog: PlaybackWatchdog,
 	private val castSession: CastSession,
-	// For videoIsCastable() alone: whether a receiver could fetch a film the
-	// server cannot serve as stored. The rule lives there so the refusal here and
-	// the URL builder cannot disagree.
-	private val castUrls: CastUrls,
 	private val settings: SettingsStore,
 	private val scope: CoroutineScope,
 ) {
@@ -302,37 +295,6 @@ class PlayerConnection @Inject constructor(
 	}
 
 	/**
-	 * Whether [songs] can be played where playback is currently going.
-	 *
-	 * A video the server cannot serve as stored is cast as `hls.m3u8`, where
-	 * seeking is picking a segment - so it plays and seeks on a receiver that
-	 * fetches from the server itself. Through the bridge it cannot: the
-	 * playlist's segment URIs are relative and the bridge's flat
-	 * `/<token>/<key>` grammar 404s them. That is the only case left to refuse,
-	 * and [CastUrls.videoIsCastable] is the one place the rule is written.
-	 *
-	 * The refusal used to cover every such video on both routes, which meant
-	 * the common case - a receiver that can reach the server - was turned away
-	 * for a limitation belonging to the rarer one.
-	 *
-	 * None of it applies when videos are being played for their soundtrack:
-	 * what the receiver is offered then is an ordinary audio transcode, which
-	 * has a length and byte ranges whatever the video codec was.
-	 */
-	private suspend fun refuseIfCasting(songs: List<Song>): Boolean {
-		if (castSession.device.value == null) return false
-		if (settings.videoAudioOnly.first()) return false
-		val blocked = songs.any {
-			it.isVideo && !castUrls.videoIsCastable(it.ref, it.castDirect)
-		}
-		if (!blocked) return false
-		_message.value = "This video has to be converted as it plays, and this " +
-			"receiver cannot reach the server to fetch it. Disconnect to watch " +
-			"on this device."
-		return true
-	}
-
-	/**
 	 * Replaces the queue and starts at [startIndex], optionally partway in.
 	 *
 	 * [startPositionMs] is what a chapter marker asks for: play this recording,
@@ -347,7 +309,6 @@ class PlayerConnection @Inject constructor(
 	 * the tier, not the offset.
 	 */
 	fun play(songs: List<Song>, startIndex: Int, startPositionMs: Long = 0L) = scope.launch {
-		if (refuseIfCasting(songs)) return@launch
 		// Only a play from the top asks: an explicit offset, such as a chapter,
 		// already says where to start.
 		val song = songs.getOrNull(startIndex)
@@ -385,7 +346,6 @@ class PlayerConnection @Inject constructor(
 	 * what "add to queue" is asked to mean.
 	 */
 	fun addToQueue(song: Song) = scope.launch {
-		if (refuseIfCasting(listOf(song))) return@launch
 		val controller = awaitController() ?: return@launch
 		val covers = library.coverUrls()
 		autoFrom.tailToDrop(controller.mediaItemCount)?.let { tail ->
@@ -402,7 +362,6 @@ class PlayerConnection @Inject constructor(
 
 	/** Inserts a hand-picked track directly after the one playing. */
 	fun playNext(song: Song) = scope.launch {
-		if (refuseIfCasting(listOf(song))) return@launch
 		val controller = awaitController() ?: return@launch
 		val covers = library.coverUrls()
 		val at = (controller.currentMediaItemIndex + 1).coerceIn(0, controller.mediaItemCount)

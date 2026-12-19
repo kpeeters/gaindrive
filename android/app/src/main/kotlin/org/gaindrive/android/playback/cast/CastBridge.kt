@@ -11,6 +11,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.gaindrive.android.data.cache.AudioCache
@@ -49,7 +51,9 @@ import javax.inject.Singleton
  * library, so: an unguessable token, rotated per session, is required in the
  * path; requests from outside the local Wi-Fi subnet are refused; and only
  * resources that have been [publish]ed or [publishLocal]ed for the current queue
- * can be fetched at all - this is not a general gateway keyed on song id.
+ * can be fetched at all - this is not a general gateway keyed on song id. A
+ * [publishPlaylist]ed film widens that to its own playlist and segments, and
+ * to nothing else on the server.
  */
 @Singleton
 class CastBridge @Inject constructor(
@@ -97,6 +101,36 @@ class CastBridge @Inject constructor(
 		 * ranged request - which is most of what a receiver asks for.
 		 */
 		class Local(val cacheKey: String, val mimeType: String?, val length: Long) : Resource
+
+		/**
+		 * A film's HLS playlist, served as a directory rather than a file.
+		 *
+		 * The server writes segment URIs relative to the playlist, so the
+		 * receiver asks for `/<token>/<key>/hlsSegment.view?...` and the bridge
+		 * has to accept names it never published. Each is resolved next to
+		 * [playlist] upstream, and only when it is one of [HLS_MEMBERS] and
+		 * names the same film: a receiver can change how this film is cut, not
+		 * which song it fetches.
+		 */
+		class Playlist(val playlist: HttpUrl) : Resource {
+			private val id = playlist.queryParameter("id")
+
+			fun member(name: String, query: String): String? {
+				if (name !in HLS_MEMBERS) return null
+				// The URL the receiver was given carries no query, so the
+				// stored one is the playlist it meant. Variant and segment
+				// URIs always carry one, because the server writes them so.
+				if (query.isEmpty()) {
+					return if (name == HLS_PLAYLIST) playlist.toString() else null
+				}
+				val url = playlist.resolve(name)?.newBuilder()?.encodedQuery(query)?.build()
+					?: return null
+				// All values, not the first: a second id= would otherwise be
+				// a question of which one the server reads.
+				if (url.queryParameterValues("id") != listOf(id)) return null
+				return url.toString()
+			}
+		}
 	}
 
 	/**
@@ -197,13 +231,27 @@ class CastBridge @Inject constructor(
 	fun publishLocal(cacheKey: String, mimeType: String?, length: Long): String? =
 		publish(Resource.Local(cacheKey, mimeType, length))
 
+	/**
+	 * Makes the film behind [playlistUrl], an `hls.m3u8` with an `id`,
+	 * fetchable through the bridge together with its segments.
+	 *
+	 * Every URI in the playlist body carries the auth of [playlistUrl], so the
+	 * caller should hand over one authorised by a cast token: the receiver
+	 * reads that body, and would otherwise read the account's credentials.
+	 */
+	fun publishPlaylist(playlistUrl: String): String? {
+		val url = playlistUrl.toHttpUrlOrNull() ?: return null
+		if (url.queryParameter("id") == null) return null
+		return publish(Resource.Playlist(url), "/$HLS_PLAYLIST")
+	}
+
 	@Synchronized
-	private fun publish(resource: Resource): String? {
+	private fun publish(resource: Resource, suffix: String = ""): String? {
 		if (server == null && !start()) return null
 		val key = newKey()
 		published[key] = resource
 		pinned.add(key)
-		return "$origin/$token/$key"
+		return "$origin/$token/$key$suffix"
 	}
 
 	private suspend fun acceptLoop(socket: ServerSocket) {
@@ -283,6 +331,8 @@ class CastBridge @Inject constructor(
 		when (resource) {
 			is Resource.Local -> serveStored(output, from, resource, request)
 			is Resource.Upstream -> serveUpstream(output, from, resource.url, request)
+			// resolve() turns a playlist member into an Upstream.
+			is Resource.Playlist -> output.respondEmpty(404, "Not Found")
 		}
 	}
 
@@ -413,13 +463,22 @@ class CastBridge @Inject constructor(
 		}
 	}
 
-	/** `/<token>/<key>`, and nothing else is servable. */
-	private fun resolve(path: String): Resource? {
+	/**
+	 * `/<token>/<key>`, or `/<token>/<key>/<name>` for a published playlist,
+	 * and nothing else is servable.
+	 */
+	private fun resolve(target: String): Resource? {
 		if (token.isEmpty()) return null
-		val parts = path.trim('/').split('/')
-		if (parts.size != 2) return null
-		if (parts[0] != token) return null
-		return published[parts[1]]
+		val parts = target.substringBefore('?').trim('/').split('/')
+		if (parts.size < 2 || parts[0] != token) return null
+		val resource = published[parts[1]] ?: return null
+		return when {
+			resource is Resource.Playlist && parts.size == 3 ->
+				resource.member(parts[2], target.substringAfter('?', ""))
+					?.let { Resource.Upstream(it) }
+			resource !is Resource.Playlist && parts.size == 2 -> resource
+			else -> null
+		}
 	}
 
 	/** What [readRequest] found. */
@@ -541,6 +600,14 @@ class CastBridge @Inject constructor(
 
 		/** Long enough for a whole-film remux to finish; see [upstreamClient]. */
 		const val UPSTREAM_TIMEOUT_MINUTES = 10L
+
+		const val HLS_PLAYLIST = "hls.m3u8"
+
+		/**
+		 * What a published playlist may be asked for: itself, its variants
+		 * (the master names them `hls.m3u8` again), and its segments.
+		 */
+		val HLS_MEMBERS = setOf(HLS_PLAYLIST, "hlsSegment.view")
 
 		val random = SecureRandom()
 
