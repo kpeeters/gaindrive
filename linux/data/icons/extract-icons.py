@@ -58,6 +58,7 @@ ICONS = {
 	'music-note':     ('music_note',    False),
 	'check-circle':   ('check_circle',  True),
 	'check-circle-outline': ('check_circle', False),
+	'my-location':    ('my_location',   False),
 }
 
 def glyphsets():

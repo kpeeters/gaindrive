@@ -789,6 +789,20 @@ void TrackPane::show_rows()
 	update_watch_bar();
 	}
 
+void TrackPane::set_film_chapters(const ItemRef& film, const nlohmann::json& list)
+	{
+	if(std::none_of(songs_.begin(), songs_.end(), [&film](const Song& s) {
+			return s.ref.id==film.id && s.ref.server==film.server;
+			}))
+		return;
+	auto& mine = chapters_[film.id];
+	mine.clear();
+	for(size_t k=0; k<list.size(); ++k)
+		mine.push_back({jnum(jidx(list, k), "start"), jint(jidx(list, k), "duration"),
+		                jstr(jidx(list, k), "name")});
+	show_rows();
+	}
+
 std::string TrackPane::number(size_t i) const
 	{
 	// Untagged files all say track 0 or 1; counting is more use then.

@@ -75,6 +75,35 @@ namespace {
 		r.ok = true;
 		}
 
+	// A POST to a Subsonic endpoint, on its own connection: the kept-alive
+	// ones have a read timeout too short for a server that fetches a url=
+	// before it answers.
+	void post_body(const Session& s, const std::string& endpoint, const Params& params,
+	               const std::string& body, const std::string& type, ApiResult& r)
+		{
+		std::string origin, prefix;
+		split_url(s.base_url, origin, prefix);
+		if(prefix=="/") prefix.clear();
+		try {
+			httplib::Client cli(origin);
+			cli.set_connection_timeout(5);
+			cli.set_write_timeout(60);
+			cli.set_read_timeout(60);
+			httplib::Headers headers = {{"User-Agent", "gaindrive-player/" GAINDRIVE_VERSION}};
+			auto res = cli.Post(prefix + "/rest/" + endpoint + ".view?" + query(s, params), headers, body, type);
+			if(!res)
+				r.error = httplib::to_string(res.error());
+			else if(res->status!=200)
+				r.error = "Server returned HTTP " + std::to_string(res->status);
+			else
+				read_answer(s, endpoint, res->body, r);
+			}
+		catch(const std::exception& ex) {
+			r.error = ex.what();
+			}
+		if(!r.ok && r.code==0) std::cout << stamp() << s.base_url << " " << endpoint << ": " << r.error << std::endl;
+		}
+
 	// One kept-alive connection per server and worker thread, so a screenful
 	// of covers does not open a connection, and a TLS session, each. httplib
 	// reconnects by itself when the server has closed one meanwhile; after a
@@ -273,29 +302,19 @@ void ApiClient::post_form(const std::string& endpoint, Params params, const std:
 			       "Content-Type: " + part_type + "\r\n\r\n" + data.str() + "\r\n--" + boundary + "--\r\n";
 			type = "multipart/form-data; boundary=" + boundary;
 			}
-		std::string origin, prefix;
-		split_url(s->base_url, origin, prefix);
-		if(prefix=="/") prefix.clear();
-		try {
-			httplib::Client cli(origin);
-			cli.set_connection_timeout(5);
-			cli.set_write_timeout(60);
-			// A url= is fetched by the server before it answers.
-			cli.set_read_timeout(60);
-			httplib::Headers headers = {{"User-Agent", "gaindrive-player/" GAINDRIVE_VERSION}};
-			auto res = cli.Post(prefix + "/rest/" + endpoint + ".view?" + query(*s, params), headers, body, type);
-			if(!res)
-				r.error = httplib::to_string(res.error());
-			else if(res->status!=200)
-				r.error = "Server returned HTTP " + std::to_string(res->status);
-			else
-				read_answer(*s, endpoint, res->body, r);
-			}
-		catch(const std::exception& ex) {
-			r.error = ex.what();
-			}
-		if(!r.ok && r.code==0) std::cout << stamp() << s->base_url << " " << endpoint << ": " << r.error << std::endl;
+		post_body(*s, endpoint, params, body, type, r);
 		finish();
+		});
+	}
+
+void ApiClient::post_text(const std::string& endpoint, Params params, std::string body,
+                          std::function<void(const ApiResult&)> done)
+	{
+	pool_.submit([s=session_, endpoint, params=std::move(params), body=std::move(body), done=std::move(done)]() {
+		ApiResult r;
+		r.server = s->server_key;
+		post_body(*s, endpoint, params, body, "text/plain; charset=utf-8", r);
+		on_ui([r=std::move(r), done]() { done(r); });
 		});
 	}
 

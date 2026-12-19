@@ -70,6 +70,10 @@ class ApiClient {
 		// the main loop.
 		void post_form(const std::string& endpoint, Params params, const std::string& path,
 		               std::function<void(const ApiResult&)> done);
+		// The same with `body` as the whole request, text/plain, for an
+		// endpoint that takes a file's text, such as saveChapters.
+		void post_text(const std::string& endpoint, Params params, std::string body,
+		               std::function<void(const ApiResult&)> done);
 
 		// For URLs handed to something else, such as covers and streams.
 		std::string url(const std::string& endpoint, const Params& params) const;

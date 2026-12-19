@@ -324,6 +324,9 @@ class TrackPane : public Pane {
 		// Marks a chapter of `film` as playing; -1 for none. 0-based, as
 		// the film's own chapter list counts.
 		void set_chapter(const ItemRef& film, int index);
+		// `film`'s chapters were saved: `list` is the server's new array,
+		// shown under the film if it is in this album.
+		void set_film_chapters(const ItemRef& film, const nlohmann::json& list);
 
 		// The album's own details, once getAlbum has answered.
 		sigc::signal<void(const Album&)> signal_loaded;

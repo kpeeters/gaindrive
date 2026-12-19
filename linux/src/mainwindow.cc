@@ -274,6 +274,15 @@ namespace {
 		.video-controls .chapter-now { color: white; }
 		.pane .chapter { margin-left: 28px; }
 		.video > revealer button image { -gtk-icon-size: 32px; }
+		.chapters-panel {
+			background-color: @theme_bg_color;
+			color: @theme_fg_color;
+			border-radius: 12px;
+			padding: 8px;
+		}
+		.video .chapters-panel button { color: @theme_fg_color; }
+		.video .chapters-panel button image { -gtk-icon-size: 16px; }
+		.video .chapters-panel button.suggested-action { color: @theme_selected_fg_color; }
 	)";
 
 	// Credentials the server refuses: wrong user or password.
@@ -684,6 +693,10 @@ MainWindow::MainWindow()
 		else if(content_.get_visible_child_name()=="video")
 			close_video();
 		});
+	// So the rows listed under the film follow a save.
+	video_.signal_chapters_saved.connect([this](const ItemRef& film, const nlohmann::json& list) {
+		tracks_.set_film_chapters(film, list);
+		});
 	video_.signal_chapter.connect([this](int index) {
 		const Song *s = playback_.current();
 		tracks_.set_chapter(s ? s->ref : ItemRef{}, index);
@@ -696,6 +709,18 @@ MainWindow::MainWindow()
 		if(is_fullscreen()) unfullscreen();
 		else                fullscreen();
 		});
+	// On the window, as the view itself rarely has the focus; capturing, so
+	// space toggles playback even while a control has the focus rather
+	// than pressing that control. A text field keeps its keys.
+	auto video_keys = Gtk::EventControllerKey::create();
+	video_keys->set_propagation_phase(Gtk::PropagationPhase::CAPTURE);
+	video_keys->signal_key_pressed().connect([this](guint keyval, guint keycode, Gdk::ModifierType state) {
+		if(content_.get_visible_child_name()!="video") return false;
+		auto focus = get_focus();
+		if(focus && GTK_IS_EDITABLE(focus->gobj())) return false;
+		return video_.key(keyval, keycode, state);
+		}, false);
+	add_controller(video_keys);
 	property_fullscreened().signal_changed().connect(sigc::mem_fun(*this, &MainWindow::fullscreen_changed));
 	playback_.signal_error.connect([this](const std::string& e) {
 		notify("Cannot play this track: " + e);
